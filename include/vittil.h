@@ -78,6 +78,19 @@ esp_err_t vittil_set_transport(const vittil_transport_t *t);
  * CONFIG_VITTIL_LOG_RING_BYTES of what both paths wrote, in order. */
 void vittil_log_line(const char *line, size_t len);
 
+/* For a runtime that sends Vittil's reports itself without vittil_start()
+ * (the Moddable module, through the app's JavaScript networking): the crash
+ * summary the last panic left (CONFIG_VITTIL_SUMMARY), as the bytes the
+ * server takes in summary_b64, with *size set. When build_id is given, the
+ * crashed build's id is written there as the upload's build_id: its ELF
+ * SHA-256 in hex, as long as the running build's id (esp_app's
+ * CONFIG_APP_RETRIEVE_LEN_ELF_SHA), cut to build_id_size - 1. NULL when no
+ * summary waits or the area is not whole (a power-on, a cut write): the
+ * area is then zeroed. The bytes stay valid until
+ * vittil_crash_summary_clear(), called once the server has them. */
+const void *vittil_crash_summary(size_t *size, char *build_id, size_t build_id_size);
+void vittil_crash_summary_clear(void);
+
 #ifdef __cplusplus
 }
 #endif

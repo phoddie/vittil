@@ -1,4 +1,4 @@
-version: "0.1.5"
+version: "0.1.6"
 description: "Vittil: crash reports from ESP32 devices in the field. Uploads each crash's coredump (or a crash summary when the device has no coredump partition) to Vittil, which decodes it against the build's ELF."
 url: "https://vittil.io"
 repository: "https://github.com/vittil-io/vittil.git"

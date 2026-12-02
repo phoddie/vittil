@@ -365,6 +365,27 @@ the newest `CONFIG_VITTIL_LOG_RING_BYTES` of what both paths wrote. The
 dashboard reads a line in ESP-IDF's shape, `I (1234) tag: message`, into its
 columns; any other shape is shown as it came.
 
+### A runtime that sends the reports itself
+
+A runtime with its own networking (a JavaScript engine, say) can send the
+crash summary itself instead of calling `vittil_start()`. The summary is
+kept by the panic hook whether or not the SDK was started; at the next boot
+the runtime takes it, posts it to `/api/crashes` as `summary_b64` with the
+crashed build's id as `build_id`, and clears it once the server answers:
+
+```c
+size_t size;
+char build_id[65];
+const void *summary = vittil_crash_summary(&size, build_id, sizeof(build_id));
+if (summary) {
+    /* base64 of size bytes as "summary_b64", build_id as "build_id" */
+    vittil_crash_summary_clear(); /* after the server has it */
+}
+```
+
+`vittil_log_line()` works without `vittil_start()` too, so the runtime's own
+log lines ride in the summary.
+
 ## Log lines
 
 All lines carry the tag `vittil`. A healthy device logs the start line at

@@ -59,6 +59,7 @@
 #include "riscv/rvruntime-frames.h"
 #endif
 
+#include "vittil.h"
 #include "vittil_summary.h"
 
 
@@ -405,3 +406,40 @@ void vittil_summary_clear(void)
 }
 
 #endif
+
+/* ---- for a runtime that sends the reports itself (vittil.h) ------------- */
+
+const void *vittil_crash_summary(size_t *size, char *build_id, size_t build_id_size)
+{
+    if (!vittil_summary_boot()) {
+        return NULL;
+    }
+    const vittil_summary_t *sum = vittil_summary_get();
+    if (!sum) {
+        return NULL;
+    }
+    if (size) {
+        *size = sizeof(*sum);
+    }
+    if (build_id && build_id_size) {
+        static const char hex[] = "0123456789abcdef";
+        size_t n = strlen(esp_app_get_elf_sha256_str()); /* the running build's id length */
+        if (n == 0 || n > 2 * sizeof(sum->build)) {
+            n = 2 * sizeof(sum->build);
+        }
+        if (n > build_id_size - 1) {
+            n = build_id_size - 1;
+        }
+        for (size_t i = 0; i < n; i++) {
+            uint8_t b = sum->build[i / 2];
+            build_id[i] = hex[(i % 2) ? (b & 0xf) : (b >> 4)];
+        }
+        build_id[n] = 0;
+    }
+    return sum;
+}
+
+void vittil_crash_summary_clear(void)
+{
+    vittil_summary_clear();
+}
