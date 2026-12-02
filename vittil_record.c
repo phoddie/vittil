@@ -64,8 +64,15 @@ _Static_assert(CONFIG_VITTIL_SUMMARY_LOG_BYTES <= CONFIG_VITTIL_LOG_RING_BYTES,
  * (the wire layout), then the hook's own state, which rides along in the
  * dump and is read by nobody. The record's header values are set here, so
  * a dump written before the panic path ran (it cannot happen, the fill
- * runs first) still describes itself. */
-static COREDUMP_DRAM_ATTR struct {
+ * runs first) still describes itself. With core dumps off there is no dump
+ * to ride in and the linker has no such section (an orphan, refused since
+ * ESP-IDF 6): plain DRAM. */
+#if CONFIG_ESP_COREDUMP_ENABLE
+#define VITTIL_RECORD_ATTR COREDUMP_DRAM_ATTR
+#else
+#define VITTIL_RECORD_ATTR
+#endif
+static VITTIL_RECORD_ATTR struct {
     vittil_record_t rec;
     vprintf_like_t prev;  /* the console's vprintf, called first */
     portMUX_TYPE mux;     /* the ring's lock; held for one line's copy */
@@ -199,7 +206,7 @@ void vittil_record_init(void)
 }
 
 /* For the summary's log tail, inside the panic (vittil_summary.c): IRAM, no
- * lock, no log. The record is in DRAM (COREDUMP_DRAM_ATTR). */
+ * lock, no log. The record is in DRAM (VITTIL_RECORD_ATTR). */
 IRAM_ATTR bool vittil_record_ring(const char **ring, uint32_t *size, uint32_t *head)
 {
     if (!ring || !size || !head) {

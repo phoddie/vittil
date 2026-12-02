@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -80,15 +81,22 @@ void vittil_log_line(const char *line, size_t len);
 
 /* For a runtime that sends Vittil's reports itself without vittil_start()
  * (the Moddable module, through the app's JavaScript networking): the crash
- * summary the last panic left (CONFIG_VITTIL_SUMMARY), as the bytes the
- * server takes in summary_b64, with *size set. When build_id is given, the
- * crashed build's id is written there as the upload's build_id: its ELF
- * SHA-256 in hex, as long as the running build's id (esp_app's
- * CONFIG_APP_RETRIEVE_LEN_ELF_SHA), cut to build_id_size - 1. NULL when no
- * summary waits or the area is not whole (a power-on, a cut write): the
- * area is then zeroed. The bytes stay valid until
- * vittil_crash_summary_clear(), called once the server has them. */
-const void *vittil_crash_summary(size_t *size, char *build_id, size_t build_id_size);
+ * summary the last panic left (CONFIG_VITTIL_SUMMARY), with what the upload
+ * sends beside it. */
+typedef struct {
+    const void *bytes;       /* the summary, as the server takes it in summary_b64 */
+    size_t size;
+    char build_id[65];       /* the crashed build's ELF SHA-256 in hex, as long as the
+                              * running build's id (CONFIG_APP_RETRIEVE_LEN_ELF_SHA) */
+    uint64_t uptime_us;      /* time since boot at the crash; 0 when not read */
+    uint32_t crc;            /* the summary's CRC32: the event id is "<device>-s%08x" of it */
+} vittil_crash_summary_t;
+
+/* Fills *out and returns true when a summary waits. False when none does or
+ * the area is not whole (a power-on, a cut write): the area is then zeroed.
+ * out->bytes stays valid until vittil_crash_summary_clear(), called once
+ * the server has them. */
+bool vittil_crash_summary(vittil_crash_summary_t *out);
 void vittil_crash_summary_clear(void);
 
 #ifdef __cplusplus

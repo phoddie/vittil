@@ -374,11 +374,11 @@ the runtime takes it, posts it to `/api/crashes` as `summary_b64` with the
 crashed build's id as `build_id`, and clears it once the server answers:
 
 ```c
-size_t size;
-char build_id[65];
-const void *summary = vittil_crash_summary(&size, build_id, sizeof(build_id));
-if (summary) {
-    /* base64 of size bytes as "summary_b64", build_id as "build_id" */
+vittil_crash_summary_t summary;
+if (vittil_crash_summary(&summary)) {
+    /* base64 of summary.size bytes at summary.bytes as "summary_b64",
+     * summary.build_id as "build_id", "<device>-s%08x" of summary.crc as
+     * "event_id", summary.uptime_us / 1000 as "uptime_ms" */
     vittil_crash_summary_clear(); /* after the server has it */
 }
 ```

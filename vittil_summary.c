@@ -409,34 +409,30 @@ void vittil_summary_clear(void)
 
 /* ---- for a runtime that sends the reports itself (vittil.h) ------------- */
 
-const void *vittil_crash_summary(size_t *size, char *build_id, size_t build_id_size)
+bool vittil_crash_summary(vittil_crash_summary_t *out)
 {
-    if (!vittil_summary_boot()) {
-        return NULL;
+    if (!out || !vittil_summary_boot()) {
+        return false;
     }
     const vittil_summary_t *sum = vittil_summary_get();
     if (!sum) {
-        return NULL;
+        return false;
     }
-    if (size) {
-        *size = sizeof(*sum);
+    out->bytes = sum;
+    out->size = sizeof(*sum);
+    static const char hex[] = "0123456789abcdef";
+    size_t n = strlen(esp_app_get_elf_sha256_str()); /* the running build's id length */
+    if (n == 0 || n > sizeof(out->build_id) - 1) {
+        n = sizeof(out->build_id) - 1;
     }
-    if (build_id && build_id_size) {
-        static const char hex[] = "0123456789abcdef";
-        size_t n = strlen(esp_app_get_elf_sha256_str()); /* the running build's id length */
-        if (n == 0 || n > 2 * sizeof(sum->build)) {
-            n = 2 * sizeof(sum->build);
-        }
-        if (n > build_id_size - 1) {
-            n = build_id_size - 1;
-        }
-        for (size_t i = 0; i < n; i++) {
-            uint8_t b = sum->build[i / 2];
-            build_id[i] = hex[(i % 2) ? (b & 0xf) : (b >> 4)];
-        }
-        build_id[n] = 0;
+    for (size_t i = 0; i < n; i++) {
+        uint8_t b = sum->build[i / 2];
+        out->build_id[i] = hex[(i % 2) ? (b & 0xf) : (b >> 4)];
     }
-    return sum;
+    out->build_id[n] = 0;
+    out->uptime_us = ((uint64_t)sum->uptime_us[1] << 32) | sum->uptime_us[0];
+    out->crc = sum->crc;
+    return true;
 }
 
 void vittil_crash_summary_clear(void)
