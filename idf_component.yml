@@ -29,3 +29,4 @@ files:
     - "**/sdkconfig.old"
     - "**/dependencies.lock"
     - "esphome/**"
+    - "moddable/**"

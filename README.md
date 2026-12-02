@@ -12,7 +12,8 @@ line, the task, the registers, the variables and the last log lines.
 
 ## Quickstart
 
-Add Vittil to your own project or to an ESPHome device, or try the example first.
+Add Vittil to your own project, to an ESPHome device or to a Moddable app, or
+try the example first.
 
 ### Add Vittil to your project
 
@@ -112,6 +113,13 @@ button:
 
 The build uploads its ELF as in [ELF upload](#elf-upload), so the crashes
 decode.
+
+### Add Vittil to a Moddable app
+
+For Moddable (XS JavaScript) on an ESP32: [moddable](moddable) catches the
+app's unhandled exceptions and rejections and memory full, with the stack,
+the failing frames' variables and the app's trace() lines, as well as native
+crashes. Its README has the two steps.
 
 ### Try the example
 

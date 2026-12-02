@@ -1,0 +1,35 @@
+{
+	"include": [
+		"$(MODDABLE)/modules/embedded/storage/key-value/manifest.json",
+		"$(MODDABLE)/modules/network/net/manifest.json",
+		"$(BUILD)/devices/esp32/modules/resetReason/manifest.json"
+	],
+	"modules": {
+		"*": [
+			"./vittil",
+			"./modVittil"
+		]
+	},
+	"data": {
+		"*": [
+			"$(MODULES)/crypt/data/ca22",
+			"$(MODULES)/crypt/data/ca233",
+			"$(MODULES)/crypt/data/ca236"
+		]
+	},
+	"defines": {
+		"xs": {
+			"abortHook": 1
+		}
+	},
+	"platforms": {
+		"esp32": {
+			"dependency": [
+				{ "namespace": "vittil-io", "name": "vittil", "version": "^0.1.7" }
+			]
+		},
+		"...": {
+			"error": "the vittil module runs on ESP32 only"
+		}
+	}
+}

@@ -1,0 +1,14 @@
+{
+	"include": [
+		"$(MODDABLE)/examples/manifest_base.json",
+		"$(MODDABLE)/examples/manifest_net.json",
+		"$(MODDABLE)/modules/web/fetch",
+		"../../manifest.json"
+	],
+	"modules": {
+		"*": [
+			"./main",
+			"./crash"
+		]
+	}
+}
