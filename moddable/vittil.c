@@ -1,8 +1,9 @@
 /*
- * The module's native part: three thin calls into the Vittil ESP-IDF
- * component (read and clear the crash summary a native crash left, add a
- * log line to the ring that summary carries), and frames(), which reads the
- * JavaScript frames still on the XS stack while the abort hook runs.
+ * The module's native part: the device id and the uptime as the C SDK reads
+ * them, three thin calls into the Vittil ESP-IDF component (read and clear
+ * the crash summary a native crash left, add a log line to the ring that
+ * summary carries), and frames(), which reads the JavaScript frames still on
+ * the XS stack while the abort hook runs.
  */
 
 #include "xsAll.h"
@@ -10,8 +11,20 @@
 #include "xsHost.h"
 #include "mc.xs.h"
 
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "vittil.h"
+
+/* deviceId() -> the factory base MAC as 12 lowercase hex, the id the C SDK sends; undefined when it cannot be read */
+void xs_vittil_device_id(xsMachine *the)
+{
+	uint8_t mac[6];
+	char id[13];
+	if (ESP_OK != esp_read_mac(mac, ESP_MAC_BASE))
+		return;
+	c_snprintf(id, sizeof(id), "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+	xsmcSetString(xsResult, id);
+}
 
 /* uptime() -> milliseconds since boot, the clock the native summary's uptime reads */
 void xs_vittil_uptime(xsMachine *the)
@@ -69,6 +82,9 @@ void xs_vittil_log_line(xsMachine *the)
  * array's items as xsbug's fxEchoInstance walks them.
  *
  * Written into a static buffer, so the only allocation is the result string.
+ * The walk holds pointers into the chunk heap (string bodies, buffer bytes,
+ * array items, key names), which a garbage collection may move: nothing
+ * called before that last xsmcSetString may allocate in the machine.
  * VT_OUT stays under NVS's 4,000-byte string, where vittil.js keeps it.
  */
 #define VT_FRAMES_MAX 12
@@ -82,18 +98,78 @@ void xs_vittil_log_line(xsMachine *the)
 
 static char vtOut[VT_OUT];
 
+/*
+ * Appends whole UTF-8 characters only. A string cut at VT_STRING_MAX, a name
+ * cut by its buffer, or the end of vtOut can each fall inside a character,
+ * and XS does not expect a string that ends in part of one.
+ */
 static void vt_put(const char *s)
 {
+	const unsigned char *p = (const unsigned char *)s;
 	size_t n = c_strlen(vtOut);
-	if (n + 1 < sizeof(vtOut))
-		c_strncat(vtOut, s, sizeof(vtOut) - n - 1);
+	while (*p) {
+		size_t length = (*p < 0x80) ? 1 : ((*p & 0xE0) == 0xC0) ? 2 : ((*p & 0xF0) == 0xE0) ? 3 : ((*p & 0xF8) == 0xF0) ? 4 : 0, i;
+		for (i = 1; i < length; i++) {
+			if ((p[i] & 0xC0) != 0x80)
+				break;		/* the string's end is not a continuation byte either */
+		}
+		if (i < length) {
+			p += i;			/* a character cut short: left out */
+			continue;
+		}
+		if (!length) {
+			p++;			/* a continuation byte with no lead */
+			continue;
+		}
+		if (n + length >= sizeof(vtOut))
+			break;
+		c_memcpy(vtOut + n, p, length);
+		n += length;
+		p += length;
+	}
+	vtOut[n] = 0;
 }
 
-static txSlot *vt_instance(txSlot *slot)
+/*
+ * A preloaded object or module variable changed at run time lives in RAM,
+ * found through the alias table; the slot in ROM keeps what the build left.
+ * As xsbug's fxEchoInstance and fxEchoProperty read them (xsDebug.c).
+ */
+static txSlot *vt_alias(txMachine *the, txSlot *slot)
 {
-	if (slot->kind == XS_CLOSURE_KIND)
-		slot = slot->value.closure;
-	return (slot->kind == XS_REFERENCE_KIND) ? slot->value.reference : C_NULL;
+#if mxAliasInstance
+	if (slot->ID) {
+		txSlot *alias = the->aliasArray[slot->ID];
+		if (alias)
+			slot = alias;
+	}
+#endif
+	return slot;
+}
+
+/* the slot a variable's value is in: itself, or the one its closure shares; NULL for a closure with none */
+static txSlot *vt_slot(txMachine *the, txSlot *slot)
+{
+	if (slot->kind != XS_CLOSURE_KIND)
+		return slot;
+	slot = slot->value.closure;
+	return slot ? vt_alias(the, slot) : C_NULL;
+}
+
+static txSlot *vt_instance(txMachine *the, txSlot *slot)
+{
+	slot = vt_slot(the, slot);
+	return (slot && (slot->kind == XS_REFERENCE_KIND)) ? vt_alias(the, slot->value.reference) : C_NULL;
+}
+
+/* a key's name; NULL when id is no key (fxGetKey's bound, which a release build does not check) or has no name */
+static const char *vt_key(txMachine *the, txID id)
+{
+	const char *key;
+	if ((id <= 0) || (id >= the->keyIndex))
+		return C_NULL;
+	key = fxGetKeyString(the, id, C_NULL);
+	return (key && *key) ? key : C_NULL;
 }
 
 /* a count with thousands commas: 71,680 */
@@ -191,7 +267,7 @@ static int vt_uniform(txMachine *the, txSlot *internal, int print)
 	if ((count < 2) || (count != internal->value.array.length))
 		return 0;
 	for (i = 0; i < count; i++, item++) {
-		if ((item->kind != XS_REFERENCE_KIND) || !vt_buffer(the, item->value.reference, &s, &bytes, &t, &l))
+		if ((item->kind != XS_REFERENCE_KIND) || !vt_buffer(the, vt_alias(the, item->value.reference), &s, &bytes, &t, &l))
 			return 0;
 		if (i && ((s != size) || (t != type)))
 			return 0;
@@ -204,8 +280,7 @@ static int vt_uniform(txMachine *the, txSlot *internal, int print)
 	if (type == XS_NO_ID)
 		vt_put("ArrayBuffer");
 	else {
-		txBoolean adorn;
-		char *name = fxGetKeyString(the, type, &adorn);
+		const char *name = vt_key(the, type);
 		vt_put(name ? name : "TypedArray");
 		vt_put("(");
 		vt_put(fxIntegerToString(the, length, tmp, sizeof(tmp)));
@@ -223,8 +298,11 @@ static int vt_uniform(txMachine *the, txSlot *internal, int print)
 static void vt_value(txMachine *the, txSlot *slot)
 {
 	char tmp[64];
-	if (slot->kind == XS_CLOSURE_KIND)
-		slot = slot->value.closure;
+	slot = vt_slot(the, slot);
+	if (!slot) {
+		vt_put("undefined");
+		return;
+	}
 	switch (slot->kind) {
 	case XS_UNDEFINED_KIND: vt_put("undefined"); break;
 	case XS_NULL_KIND: vt_put("null"); break;
@@ -251,7 +329,7 @@ static void vt_value(txMachine *the, txSlot *slot)
 	case XS_BIGINT_KIND:
 	case XS_BIGINT_X_KIND: vt_put("BigInt"); break;
 	case XS_REFERENCE_KIND: {
-		txSlot *instance = slot->value.reference;
+		txSlot *instance = vt_alias(the, slot->value.reference);
 		txSlot *internal = instance->next;
 		if (mxIsFunction(instance)) {
 			tmp[0] = 0;
@@ -268,8 +346,7 @@ static void vt_value(txMachine *the, txSlot *slot)
 				if (type == XS_NO_ID)
 					vt_put("ArrayBuffer ");
 				else {
-					txBoolean adorn;
-					char *name = fxGetKeyString(the, type, &adorn);
+					const char *name = vt_key(the, type);
 					vt_put(name ? name : "TypedArray");
 					vt_put("(");
 					vt_put(fxIntegerToString(the, length, tmp2, sizeof(tmp2)));
@@ -329,7 +406,7 @@ static void vt_more(txMachine *the, int depth, txInteger more)
 static void vt_kids(txMachine *the, txSlot *slot, int depth)
 {
 	char tmp[16];
-	txSlot *instance = vt_instance(slot);
+	txSlot *instance = vt_instance(the, slot);
 	txSlot *internal;
 	int max = (depth == 1) ? VT_KIDS_MAX : VT_GRAND_MAX, n = 0;
 	if (!instance || mxIsFunction(instance))
@@ -349,12 +426,11 @@ static void vt_kids(txMachine *the, txSlot *slot, int depth)
 		txSlot *property = internal;
 		txInteger left = 0;
 		for (; property; property = property->next) {
-			txBoolean adorn;
-			char *key;
-			if ((property->flag & (XS_INTERNAL_FLAG | XS_DONT_ENUM_FLAG)) || (property->kind == XS_ACCESSOR_KIND) || (property->ID <= 0) || (property->ID >= the->keyCount))
+			const char *key;
+			if ((property->flag & (XS_INTERNAL_FLAG | XS_DONT_ENUM_FLAG)) || (property->kind == XS_ACCESSOR_KIND))
 				continue;
-			key = fxGetKeyString(the, property->ID, &adorn);
-			if (!key || !*key)
+			key = vt_key(the, property->ID);
+			if (!key)
 				continue;
 			if (n < max) {
 				vt_field(the, key, property, depth);
@@ -397,21 +473,18 @@ static void vt_frame(txMachine *the, txSlot *frame, txSlot *scope)
 		/* a JavaScript function: its parameters and locals by name, as fxListLocal */
 		txSlot *slot = mxFrameToEnvironment(frame);
 		while ((slot > scope) && (n < VT_VARS_MAX)) {
-			txID id;
+			const char *key;
+			txSlot *value;
 			slot--;
-			id = slot->ID;
-			if ((0 < id) && (id < the->keyCount)) {
-				txBoolean adorn;
-				txSlot *value = (slot->kind == XS_CLOSURE_KIND) ? slot->value.closure : slot;
-				/* not yet initialized (a let before its line), or a function: the stack names those */
-				if ((value->kind == XS_UNINITIALIZED_KIND) || ((value->kind == XS_REFERENCE_KIND) && mxIsFunction(value->value.reference)))
-					continue;
-				char *key = fxGetKeyString(the, id, &adorn);
-				if (!key || !*key || (*key == '#'))
-					continue;
-				vt_field(the, key, slot, 0);
-				n++;
-			}
+			key = vt_key(the, slot->ID);
+			if (!key || (*key == '#'))
+				continue;
+			value = vt_slot(the, slot);
+			/* not yet initialized (a let before its line), or a function: the stack names those */
+			if (!value || (value->kind == XS_UNINITIALIZED_KIND) || ((value->kind == XS_REFERENCE_KIND) && mxIsFunction(value->value.reference)))
+				continue;
+			vt_field(the, key, slot, 0);
+			n++;
 		}
 	}
 	vt_put("\n");

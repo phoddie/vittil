@@ -13,22 +13,17 @@
  * one); unset, they go to app.vittil.io with a made-up key (401).
  */
 
-import KV from "embedded:storage/key-value";
 import Timer from "timer";
 import config from "mc/config";
-import { fetch, Headers } from "fetch";
+import { fetch } from "fetch";
 import Vittil from "vittil";
 
 const KINDS = ["exception", "rejection", "exception", "rejection", "memory"];
-const turns = KV.open({ path: "test", format: "uint8" });
+const turns = device.keyValue.open({ path: "test", format: "uint8" });
 
 async function send(url, headers, body) {
-	const response = await fetch(url, { method: "POST", headers: new Headers(Object.entries(headers)), body });
+	const response = await fetch(url, { method: "POST", headers, body });
 	return response.status;
-}
-
-function log(line) {
-	trace(line + "\n");
 }
 
 /* -- the sensor loop the failures come from ------------------------------------------------- */
@@ -46,9 +41,9 @@ function parseReading(raw, sensor) {
 
 function readSensor(sensor, attempt) {
 	const raw = sensor.payload;
-	log(`sensor ${sensor.name}: read ${raw.length} bytes, attempt ${attempt}`);
+	console.log(`sensor ${sensor.name}: read ${raw.length} bytes, attempt ${attempt}`);
 	const reading = parseReading(raw, sensor);
-	log(`sensor ${reading.sensor}: ${reading.value} ${reading.unit}`);
+	console.log(`sensor ${reading.sensor}: ${reading.value} ${reading.unit}`);
 	return reading;
 }
 
@@ -77,7 +72,7 @@ function encodeReading(reading, index) {
 function encodeBatch(cycle, readings) {
 	const batch = { cycle, readings: [] };
 	for (let index = 0; index < readings.length; index++) {
-		log(`upload: encode ${readings[index].sensor}`);
+		console.log(`upload: encode ${readings[index].sensor}`);
 		batch.readings.push(encodeReading(readings[index], index));
 	}
 	return JSON.stringify(batch);
@@ -92,17 +87,17 @@ async function postReadings(body) {
  * whole chain still on the stack; being async, it surfaces as a rejection
  * that no one awaits. */
 async function uploadReadings(cycle, readings) {
-	log(`upload: ${readings.length} readings, cycle ${cycle}`);
+	console.log(`upload: ${readings.length} readings, cycle ${cycle}`);
 	const body = encodeBatch(cycle, readings);
 	const response = await postReadings(body);
-	log(`upload: status ${response.status}`);
+	console.log(`upload: status ${response.status}`);
 }
 
 function keepHistory(history, cycle) {
 	const block = new ArrayBuffer(512);
 	history.push(block);
 	if ((history.length % 64) === 0)
-		log(`history: ${history.length} blocks at cycle ${cycle}`);
+		console.log(`history: ${history.length} blocks at cycle ${cycle}`);
 }
 
 function fillHistory(history, cycle) {
@@ -112,34 +107,33 @@ function fillHistory(history, cycle) {
 
 function runCycle(kind, cycle) {
 	if (kind === "exception") {
-		log(`cycle ${cycle}: reading sensors`);
+		console.log(`cycle ${cycle}: reading sensors`);
 		readSensors(cycle, SENSORS.length);		// pressure's payload is cut off
 	}
 	else if (kind === "rejection") {
-		log(`cycle ${cycle}: reading and uploading`);
+		console.log(`cycle ${cycle}: reading and uploading`);
 		uploadReadings(cycle, readSensors(cycle, 2));	// not awaited, no catch
 	}
 	else {
-		log(`cycle ${cycle}: keeping history`);
+		console.log(`cycle ${cycle}: keeping history`);
 		const history = [];
 		fillHistory(history, cycle);
 	}
 }
 
-export default async function main() {
-	const turn = turns.read("turn") ?? 0;
-	await Vittil.start({ key: config.vittilKey ?? "ecr_test_not_a_key", server: config.vittilServer, version: "1.0.0", send });
-	if (turn >= KINDS.length) {
-		turns.write("turn", 0);
-		trace("js test: done\n");
-		return;
-	}
+const turn = turns.read("turn") ?? 0;
+await Vittil.start({ ...config.vittil, send });
+if (turn >= KINDS.length) {
+	turns.write("turn", 0);
+	trace("js test: done\n");
+}
+else {
 	turns.write("turn", turn + 1);
 	let cycle = 0;
 	Timer.repeat(function tick() {
 		cycle++;
 		if (cycle < 3)
-			log(`cycle ${cycle}: idle, heap ok`);
+			console.log(`cycle ${cycle}: idle, heap ok`);
 		else
 			runCycle(KINDS[turn], cycle);
 	}, 100);

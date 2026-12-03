@@ -8,28 +8,27 @@
  */
 
 import Timer from "timer";
-import { fetch, Headers } from "fetch";
+import { fetch } from "fetch";
 import Vittil from "vittil";
+import config from "mc/config";
 
-function crash(address) @ "xs_test_crash";
+function crash(address) { return native("xs_test_crash").call(this, address); }
 
 let sent = false;
 
 async function send(url, headers, body) {
 	sent = true;
-	const response = await fetch(url, { method: "POST", headers: new Headers(Object.entries(headers)), body });
-	trace(`native test: ${response.status} ${(await response.text()).slice(0, 120)}\n`);
-	trace(`native test body: ${body}\n`);
+	const response = await fetch(url, { method: "POST", headers, body });
+	console.log(`native test: ${response.status} ${(await response.text()).slice(0, 120)}`);
+	console.log(`native test body: ${body}`);
 	return response.status;
 }
 
-export default async function main() {
-	await Vittil.start({ key: "ecr_test_not_a_key", version: "native-test", send });
-	if (sent) {
-		trace("native test: done\n");
-		return;
-	}
-	trace("native test: sensor driver about to run\n");
-	trace("native test: reading register block\n");
-	Timer.set(() => crash(0), 100);
+await Vittil.start({ ...config.vittil, send });
+if (sent)
+	console.log("native test: done");
+else {
+	console.log("native test: sensor driver about to run");
+	console.log("native test: reading register block");
+	Timer.set(() => crash(0x0000_0000), 100);
 }

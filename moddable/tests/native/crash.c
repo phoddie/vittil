@@ -7,6 +7,6 @@
 
 void xs_test_crash(xsMachine *the)
 {
-	volatile uint32_t *p = (volatile uint32_t *)(uintptr_t)xsmcToInteger(xsArg(0));
+	volatile uint32_t *p = (volatile uint32_t *)(uintptr_t)xsmcToUnsigned(xsArg(0));
 	*p = 0xdead;
 }

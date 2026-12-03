@@ -1,12 +1,25 @@
 {
 	"include": [
 		"$(MODDABLE)/examples/manifest_base.json",
-		"$(MODDABLE)/modules/base/debug/manifest.json",
+		"$(MODDABLE)/modules/base/debug",
 		"$(MODDABLE)/examples/manifest_net.json",
 		"$(MODDABLE)/modules/web/fetch",
-		"../../manifest.json"
+		"$(MODDABLE)/modules/web/console",
+		"../.."
 	],
 	"modules": {
 		"*": "./main"
+	},
+	"defines": {
+		"main": {
+			"async": 1
+		}
+	},
+	"config": {
+		"vittil": {
+			"key": "ecr_your_project_key",
+			"server": "https://app.vittil.io",
+			"version": "1.0.0"
+		}
 	}
 }

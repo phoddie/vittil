@@ -11,26 +11,24 @@
  * through the app's own send.
  */
 
-import KV from "embedded:storage/key-value";
-import Net from "net";
 import resetReason from "resetReason";
 
-function nativeSummary() @ "xs_vittil_summary";
-function nativeSummaryClear() @ "xs_vittil_summary_clear";
-function nativeLogLine(line) @ "xs_vittil_log_line";
-function nativeFrames() @ "xs_vittil_frames";
-function nativeUptime() @ "xs_vittil_uptime";
+function nativeSummary() { return native("xs_vittil_summary").call(this); }
+function nativeSummaryClear() { return native("xs_vittil_summary_clear").call(this); }
+function nativeLogLine(line) { return native("xs_vittil_log_line").call(this, line); }
+function nativeFrames() { return native("xs_vittil_frames").call(this); }
+function nativeUptime() { return native("xs_vittil_uptime").call(this); }
+function nativeDeviceId() { return native("xs_vittil_device_id").call(this); }
 
 const DOMAIN = "vittil";
 const LOG_MAX = 1024;
 const LINE_MAX = 256;		// a trace() line still waiting for its newline
 const STACK_MAX = 1536;
-const FRAMES_MAX = 3968;		// modVittil.c VT_OUT, under NVS's 4,000-byte string
 const SERVER = "https://app.vittil.io";
 
 /* esp_reset_reason_t in order, named as the C SDK names them. */
-const RESETS = ["UNKNOWN", "POWERON", "EXT", "SW", "PANIC", "INT_WDT", "TASK_WDT", "WDT", "DEEPSLEEP",
-	"BROWNOUT", "SDIO", "USB", "JTAG", "EFUSE", "PWR_GLITCH", "CPU_LOCKUP"];
+const RESETS = Object.freeze(["UNKNOWN", "POWERON", "EXT", "SW", "PANIC", "INT_WDT", "TASK_WDT", "WDT", "DEEPSLEEP",
+	"BROWNOUT", "SDIO", "USB", "JTAG", "EFUSE", "PWR_GLITCH", "CPU_LOCKUP"]);
 
 let store;		// open for the life of the app: the hook must not open it
 let options;
@@ -41,10 +39,6 @@ let pending = "";	// trace() prints no newline of its own: the text after the la
 let captured = false;	// the first failure of a boot is the record; what it sets off is not
 let delivering = false;
 let started;	// the Promise start() returned
-
-function deviceId() {
-	return (Net.get("MAC") ?? "").replaceAll(":", "").toLowerCase();
-}
 
 function hex32() {
 	return ((Math.random() * 0x100000000) >>> 0).toString(16).padStart(8, "0");
@@ -66,7 +60,7 @@ function capture(message, exception) {
 	store.write("log", tail);
 	store.write("kind", message);		// a record exists once kind is written
 	try { store.write("stack", stackOf(exception) ?? ""); } catch {}
-	try { store.write("frames", (nativeFrames() ?? "").slice(0, FRAMES_MAX)); } catch {}
+	try { store.write("frames", nativeFrames() ?? ""); } catch {}	// vittil.c bounds it (VT_OUT): no copy made here
 	try { store.write("at", String(Date.now())); } catch {}
 	try { store.write("up", up); } catch {}
 }
@@ -112,8 +106,7 @@ function onAbort(message, exception) {
 		captured = true;
 		try { capture(message, exception); } catch {}
 	}
-	if (prior)
-		return prior.call(globalThis, message, exception);
+	return prior?.call(globalThis, message, exception);
 }
 
 function readRecord() {
@@ -137,7 +130,7 @@ function clearRecord() {
 }
 
 function facts(event, build) {
-	const id = deviceId();
+	const id = nativeDeviceId() ?? "";
 	const body = {
 		device_id: id,
 		fw_version: options.version,
@@ -190,13 +183,18 @@ function settled(status) {
 	return status >= 200 && status < 500 && status !== 429;
 }
 
+//  send that throws (no network, no route, TLS) is kept for the next try
 async function post(body) {
 	const headers = { "Authorization": `Bearer ${options.key}`, "Content-Type": "application/json" };
-	return statusOf(await options.send(`${options.server ?? SERVER}/api/crashes`, headers, body));
+	try {
+		return statusOf(await options.send(`${options.server ?? SERVER}/api/crashes`, headers, body));
+	}
+	catch {
+	}
 }
 
 /* The JavaScript record first, then a native crash's summary; the status
- * of the last post, undefined when nothing waited. */
+ * of the last post, undefined when nothing waited or the send failed. */
 async function deliver() {
 	if (delivering)
 		return;
@@ -229,7 +227,7 @@ const Vittil = {
 		if (typeof opts?.key !== "string" || typeof opts?.version !== "string" || !opts.version || typeof opts?.send !== "function")
 			throw new TypeError("Vittil.start needs { key, version, send }");
 		options = opts;
-		store = KV.open({ path: DOMAIN, format: "string" });
+		store = device.keyValue.open({ path: DOMAIN, format: "string" });
 		eventId = hex32();
 		prior = globalThis.abort;
 		globalThis.abort = onAbort;

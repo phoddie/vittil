@@ -1,13 +1,11 @@
 {
 	"include": [
-		"$(MODDABLE)/modules/embedded/storage/key-value/manifest.json",
-		"$(MODDABLE)/modules/network/net/manifest.json",
-		"$(BUILD)/devices/esp32/modules/resetReason/manifest.json"
+		"$(MODDABLE)/modules/embedded/storage/key-value",
+		"$(BUILD)/devices/esp32/modules/resetReason"
 	],
 	"modules": {
 		"*": [
-			"./vittil",
-			"./modVittil"
+			"./vittil"
 		]
 	},
 	"data": {
@@ -17,6 +15,7 @@
 			"$(MODULES)/crypt/data/ca236"
 		]
 	},
+	"preload": "vittil",
 	"defines": {
 		"xs": {
 			"abortHook": 1

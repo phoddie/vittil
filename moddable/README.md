@@ -20,10 +20,10 @@ Then start it once the network is up, with your project key from
 [app.vittil.io](https://app.vittil.io):
 
     import Vittil from "vittil";
-    import { fetch, Headers } from "fetch";
+    import { fetch } from "fetch";
 
     async function send(url, headers, body) {
-        const response = await fetch(url, { method: "POST", headers: new Headers(Object.entries(headers)), body });
+        const response = await fetch(url, { method: "POST", headers, body });
         return response.status;
     }
 
@@ -64,7 +64,7 @@ Both are sent on the next start as a POST to /api/crashes. A 2xx, or any
     vittil.js       the module
     modVittil.c     three calls into the ESP-IDF component, and frames(),
                     the frame walk (uses XS's internal xsAll.h)
-    manifest.json   storage, net, the abort hook, the component, and the
+    manifest.json   storage, the abort hook, the component, and the
                     root certificates app.vittil.io chains to (ca22, ca233,
                     ca236) so the app's fetch can reach it
     tests/js        an exception, a rejection and memory full from a small
